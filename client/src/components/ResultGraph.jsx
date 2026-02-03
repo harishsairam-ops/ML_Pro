@@ -44,7 +44,7 @@ const ResultGraph = ({ results }) => {
                             {data.map((entry, index) => (
                                 <Cell
                                     key={`cell-${index}`}
-                                    fill={entry.type === 'baseline' ? '#3b82f6' : '#ef4444'}
+                                    fill={entry.type === 'baseline' ? '#00f3ff' : '#bc13fe'}
                                 />
                             ))}
                         </Bar>
@@ -52,11 +52,27 @@ const ResultGraph = ({ results }) => {
                 </ResponsiveContainer>
             </div>
 
-            <div className="mt-6 grid grid-cols-2 gap-4">
-                <div className="bg-primary/10 p-4 rounded-xl border border-primary/20">
+            <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="bg-primary/10 p-4 rounded-xl border border-primary/20 relative overflow-hidden group">
+                    <div className="absolute top-0 right-0 p-2 opacity-50">
+                        {results.calculation_method === 'ai_risk_model' && (
+                            <span className="text-[10px] font-bold bg-primary text-white px-2 py-0.5 rounded-full uppercase tracking-wider">AI Predicted</span>
+                        )}
+                    </div>
                     <p className="text-sm text-primary">Robustness Score</p>
                     <p className="text-3xl font-bold text-white">{results.robustness_score.toFixed(1)}/100</p>
                 </div>
+
+                <div className="bg-purple-500/10 p-4 rounded-xl border border-purple-500/20">
+                    <p className="text-sm text-purple-400">Risk Level</p>
+                    <p className={`text-3xl font-bold ${results.risk_level === 'Critical' ? 'text-red-500' :
+                        results.risk_level === 'High' ? 'text-orange-500' :
+                            results.risk_level === 'Medium' ? 'text-yellow-500' : 'text-green-500'
+                        }`}>
+                        {results.risk_level || 'N/A'}
+                    </p>
+                </div>
+
                 <div className="bg-danger/10 p-4 rounded-xl border border-danger/20">
                     <p className="text-sm text-danger">Max Accuracy Drop</p>
                     <p className="text-3xl font-bold text-white">

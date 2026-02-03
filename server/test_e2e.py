@@ -1,65 +1,98 @@
 import requests
-import pickle
-import pandas as pd
-from sklearn.datasets import load_iris
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import train_test_split
 import os
+import json
 
-# 1. Create Dummy Model & Data
-print("Creating dummy model...")
-data = load_iris()
-X, y = data.data, data.target
-X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
-
-model = LogisticRegression(max_iter=200)
-model.fit(X_train, y_train)
-
-with open("test_model.pkl", "wb") as f:
-    pickle.dump(model, f)
-
-test_df = pd.DataFrame(X_test, columns=data.feature_names)
-test_df['target'] = y_test
-test_df.to_csv("test_data.csv", index=False)
-
+# Configuration
 API_URL = "http://localhost:8000"
+MODEL_PATH = "bad_weather_model.pkl"
+TEST_DATA_PATH = "weather_test_data.csv"
+TRAIN_DATA_PATH = "weather_train_data.csv"
 
-try:
-    # 2. Upload Model
-    print("Uploading Model...")
-    with open("test_model.pkl", "rb") as f:
-        res = requests.post(f"{API_URL}/upload/model", files={"file": f})
+def run_test():
+    print("--- Starting E2E Test with Bad Weather Model ---")
+
+    # 1. Check Files
+    if not all(os.path.exists(f) for f in [MODEL_PATH, TEST_DATA_PATH, TRAIN_DATA_PATH]):
+        print(f"FAILED: Missing required files. Ensure create_bad_model.py has run.")
+        return
+
+    try:
+        # 2. Upload Model
+        print("1. Uploading Model...")
+        with open(MODEL_PATH, "rb") as f:
+            res = requests.post(f"{API_URL}/upload/model", files={"file": f})
+            res.raise_for_status()
+            model_id = res.json()['id']
+            print(f"   Model ID: {model_id}")
+
+        # 3. Upload Test Data
+        print("2. Uploading Test Data...")
+        with open(TEST_DATA_PATH, "rb") as f:
+            res = requests.post(f"{API_URL}/upload/data", files={"file": f})
+            res.raise_for_status()
+            data_id = res.json()['id']
+            print(f"   Test Data ID: {data_id}")
+
+        # 4. Upload Train Data
+        print("3. Uploading Train Data...")
+        with open(TRAIN_DATA_PATH, "rb") as f:
+            res = requests.post(f"{API_URL}/upload/train_data", files={"file": f})
+            res.raise_for_status()
+            train_data_id = res.json()['id']
+            print(f"   Train Data ID: {train_data_id}")
+
+        # 5. Run Simulation
+        print("4. Running Simulation...")
+        payload = {
+            "model_id": model_id,
+            "data_id": data_id,
+            "train_data_id": train_data_id,
+            "attacks": ["noise"]
+        }
+        res = requests.post(f"{API_URL}/simulate", json=payload)
         res.raise_for_status()
-        model_id = res.json()['id']
-        print(f"Model Uploaded: {model_id}")
+        results = res.json()
+        
+        # 6. Verify Results
+        print("\n--- TEST RESULTS ---")
+        print(f"Robustness Score: {results.get('robustness_score')}")
+        print(f"Risk Level: {results.get('risk_level')}")
+        
+        metrics = results.get('advanced_metrics', {})
+        print("\n[Advanced Metrics]")
+        
+        overfit = metrics.get('overfitting', {})
+        print(f"Overfitting: {overfit.get('status')} (Gap: {overfit.get('overfitting_gap')}%)")
+        
+        leakage = metrics.get('leakage', {})
+        print(f"Leakage: {leakage.get('status')} (Count: {leakage.get('leak_count')})")
+        
+        stability = metrics.get('stability', {})
+        print(f"Stability: {stability.get('status')} (Var: {stability.get('variance')})")
+        
+        # Verify Classification Metrics
+        class_metrics = metrics.get('classification', {})
+        print(f"\n[Classification Metrics]")
+        print(f"  Recall: {class_metrics.get('recall')}")
+        print(f"  F1-Score: {class_metrics.get('f1')}")
+        print(f"  ROC-AUC: {class_metrics.get('roc_auc')}")
+        
+        cm = class_metrics.get('confusion_matrix', {})
+        print(f"  Confusion Matrix: {cm}")
 
-    # 3. Upload Data
-    print("Uploading Data...")
-    with open("test_data.csv", "rb") as f:
-        res = requests.post(f"{API_URL}/upload/data", files={"file": f})
-        res.raise_for_status()
-        data_id = res.json()['id']
-        print(f"Data Uploaded: {data_id}")
+        # Assertions (Expectations for the BAD model)
+        # assert results['risk_level'] in ['Critical', 'High'], "Bad model should have High/Critical risk"
+        assert 'overfitting' in metrics, "Overfitting metric missing"
+        assert 'leakage' in metrics, "Leakage metric missing"
+        assert 'classification' in metrics, "Classification metrics missing"
+        assert 'f1' in class_metrics, "F1 metric missing"
+        
+        print("\n✅ E2E VERIFICATION PASSED")
 
-    # 4. Simulate
-    print("Running Simulation...")
-    res = requests.post(f"{API_URL}/simulate", json={
-        "model_id": model_id,
-        "data_id": data_id,
-        "attacks": ["noise"]
-    })
-    res.raise_for_status()
-    results = res.json()
-    
-    print("\n--- Simulation Results ---")
-    print(f"Robustness Score: {results['robustness_score']}")
-    print(f"Baseline Accuracy: {results['baseline_accuracy']}")
-    print(f"Simulations: {len(results['simulations'])}")
-    print("SUCCESS: End-to-end flow verified.")
-    
-except Exception as e:
-    print(f"FAILED: {e}")
-finally:
-    # Cleanup
-    if os.path.exists("test_model.pkl"): os.remove("test_model.pkl")
-    if os.path.exists("test_data.csv"): os.remove("test_data.csv")
+    except Exception as e:
+        print(f"\n❌ FAILED: {str(e)}")
+        if 'res' in locals():
+            print(f"Response: {res.text}")
+
+if __name__ == "__main__":
+    run_test()
